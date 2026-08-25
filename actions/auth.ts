@@ -1,7 +1,9 @@
 "use server";
 
-// ۱. تعریف وضعیت‌ها با استفاده از Discriminated Union
-// ویژگی مشترک (Discriminator) در اینجا فیلد 'status' است.
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { encrypt } from "@/lib/session";
+
 export type LoginState =
   | { status: "idle" }
   | { status: "success"; message: string }
@@ -14,19 +16,16 @@ export type LoginState =
       };
     };
 
-// ۲. اکشن سرور
 export async function loginAction(
   prevState: LoginState,
   formData: FormData,
 ): Promise<LoginState> {
-  // شبیه‌سازی تاخیر شبکه (۱.۵ ثانیه) برای دیدن حالت Loading
+  // شبیه‌سازی تاخیر شبکه
   await new Promise((resolve) => setTimeout(resolve, 1500));
 
-  // استخراج داده‌ها بر اساس صفت 'name' در Input ها
   const email = formData.get("email") as string;
   const password = formData.get("password") as string;
 
-  // ۳. اعتبارسنجی (Validation)
   const errors: { email?: string; password?: string } = {};
 
   if (!email || !email.includes("@")) {
@@ -37,7 +36,6 @@ export async function loginAction(
     errors.password = "رمز عبور باید حداقل ۶ کاراکتر باشد.";
   }
 
-  // اگر خطای اعتبارسنجی داشتیم، با وضعیت error برمی‌گردانیم
   if (Object.keys(errors).length > 0) {
     return {
       status: "error",
@@ -46,12 +44,22 @@ export async function loginAction(
     };
   }
 
-  // ۴. شبیه‌سازی دیتابیس (بررسی صحت ایمیل و رمز)
+  // بررسی صحت اطلاعات، ساخت کوکی و ریدایرکت (شرط تکراری اول حذف شد)
   if (email === "test@example.com" && password === "123456") {
-    return {
-      status: "success",
-      message: "ورود با موفقیت انجام شد!",
-    };
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    const sessionToken = await encrypt({ userId: "user_1", email, expiresAt });
+
+    const cookieStore = await cookies();
+    cookieStore.set("session", sessionToken, {
+      httpOnly: true,
+      secure: true,
+      expires: expiresAt,
+      sameSite: "lax",
+      path: "/",
+    });
+
+    // انتقال کاربر به داشبورد
+    redirect("/dashboard");
   }
 
   // اگر ایمیل یا رمز اشتباه بود
